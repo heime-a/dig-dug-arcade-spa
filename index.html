@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DIG DUG — 1982 Arcade Edition</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='2' width='10' height='10' rx='4' fill='%23ff1818'/%3E%3Crect x='3' y='4' width='10' height='4' fill='%23ffe800'/%3E%3Crect x='5' y='5' width='2' height='2' fill='%23fff'/%3E%3Crect x='9' y='5' width='2' height='2' fill='%23fff'/%3E%3Crect x='6' y='5' width='1' height='2' fill='%23111'/%3E%3Crect x='10' y='5' width='1' height='2' fill='%23111'/%3E%3C/svg%3E" />
+  <meta name="description" content="Arcade-faithful clean-room JavaScript SPA recreation of 1982 Dig Dug with native 224x288 pixel graphics, sub-cell tunneling, and Web Audio Namco WSG synthesis." />
+  <link rel="stylesheet" href="./styles/cabinet.css" />
+</head>
+<body>
+  <main class="arcade-room">
+    <section class="cabinet" aria-label="Dig Dug Arcade Cabinet">
+      <header class="cabinet-marquee">
+        <div class="marquee-brand">
+          <h1 class="marquee-title">DIG DUG</h1>
+          <span class="marquee-sub">1982 NAMCO &middot; 224&times;288 &middot; 60.6Hz</span>
+        </div>
+        <div class="marquee-actions">
+          <button id="btn-mute" class="cab-btn" type="button" aria-pressed="false">SOUND: ON</button>
+          <button id="btn-pause" class="cab-btn" type="button">PAUSE</button>
+          <button id="btn-dips" class="cab-btn cab-btn-accent" type="button">DIP SWITCHES</button>
+        </div>
+      </header>
+
+      <div class="cabinet-bezel">
+        <div id="crt-frame" class="crt-frame" data-crt="subtle">
+          <canvas id="game-canvas" width="224" height="288" aria-label="Dig Dug Game Screen"></canvas>
+          <div class="crt-scanlines" aria-hidden="true"></div>
+          <div class="crt-glass" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <footer class="control-deck">
+        <div class="deck-buttons">
+          <button id="btn-coin" class="arcade-key arcade-key-coin" type="button" hidden>COIN (5)</button>
+          <button id="btn-1p" class="arcade-key arcade-key-start" type="button">1P START</button>
+          <button id="btn-2p" class="arcade-key arcade-key-start" type="button">2P START</button>
+        </div>
+        <div class="deck-legend" aria-label="Keyboard Controls">
+          <span><kbd>ARROWS</kbd> / <kbd>WASD</kbd> Move &amp; Dig</span>
+          <span><kbd>SPACE</kbd> / <kbd>Z</kbd> Air Pump</span>
+          <span><kbd>P</kbd> Pause</span>
+          <span><kbd>M</kbd> Mute</span>
+        </div>
+      </footer>
+
+      <!-- Responsive Touch Controls (shown on touch/narrow screens) -->
+      <div class="touch-deck" aria-label="Touch Controls">
+        <div class="dpad">
+          <button id="touch-up" class="dpad-btn dpad-up" type="button" aria-label="Up">&#9650;</button>
+          <button id="touch-left" class="dpad-btn dpad-left" type="button" aria-label="Left">&#9664;</button>
+          <div class="dpad-center"></div>
+          <button id="touch-right" class="dpad-btn dpad-right" type="button" aria-label="Right">&#9654;</button>
+          <button id="touch-down" class="dpad-btn dpad-down" type="button" aria-label="Down">&#9660;</button>
+        </div>
+        <button id="touch-pump" class="pump-btn" type="button" aria-label="Pump">PUMP</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Virtual Arcade DIP Switch Drawer -->
+  <div id="dip-backdrop" class="drawer-backdrop"></div>
+  <aside id="dip-drawer" class="dip-drawer" aria-hidden="true" aria-label="Arcade DIP Switches">
+    <div class="dip-header">
+      <h2>CABINET DIP SWITCHES</h2>
+      <button id="btn-close-dips" class="cab-btn" type="button">CLOSE</button>
+    </div>
+    <div class="dip-body">
+      <label class="dip-row" for="dip-lives">
+        <span>Starting Lives</span>
+        <select id="dip-lives">
+          <option value="1">1 Life</option>
+          <option value="2">2 Lives</option>
+          <option value="3" selected>3 Lives (Standard)</option>
+          <option value="5">5 Lives</option>
+        </select>
+      </label>
+
+      <label class="dip-row" for="dip-difficulty">
+        <span>Difficulty Rank</span>
+        <select id="dip-difficulty">
+          <option value="A">A — Easy</option>
+          <option value="B" selected>B — Normal (Arcade)</option>
+          <option value="C">C — Hard</option>
+          <option value="D">D — Expert</option>
+        </select>
+      </label>
+
+      <label class="dip-row" for="dip-bonus">
+        <span>Bonus Life (1UP)</span>
+        <select id="dip-bonus">
+          <option value="10k_40k" selected>10,000 &amp; 40,000</option>
+          <option value="20k_60k">20,000 / 60,000 / +60K</option>
+          <option value="10k_only">10,000 Only</option>
+          <option value="none">None (Tournament)</option>
+        </select>
+      </label>
+
+      <label class="dip-row" for="dip-coin-mode">
+        <span>Coin Mechanism</span>
+        <select id="dip-coin-mode">
+          <option value="free" selected>Free Play</option>
+          <option value="coin">Coin-Op (Key 5)</option>
+        </select>
+      </label>
+
+      <label class="dip-row" for="dip-crt">
+        <span>CRT Display Filter</span>
+        <select id="dip-crt">
+          <option value="off">Off (Raw Pixels)</option>
+          <option value="subtle" selected>Subtle Scanlines</option>
+          <option value="arcade">Arcade CRT</option>
+        </select>
+      </label>
+
+      <label class="dip-row" for="vol-slider">
+        <span>WSG Audio Volume</span>
+        <input id="vol-slider" type="range" min="0" max="100" value="45" />
+      </label>
+
+      <label class="dip-row dip-check" for="dip-r256">
+        <span>Authentic Round 256 Kill Screen</span>
+        <input id="dip-r256" type="checkbox" />
+      </label>
+
+      <div class="dip-service">
+        <h3>SERVICE / TEST MODE</h3>
+        <div class="service-grid">
+          <button id="svc-r1" class="cab-btn" type="button">RND 1</button>
+          <button id="svc-r5" class="cab-btn" type="button">RND 5</button>
+          <button id="svc-r9" class="cab-btn" type="button">RND 9</button>
+          <button id="svc-r16" class="cab-btn" type="button">RND 16</button>
+          <button id="svc-veg" class="cab-btn" type="button">SPAWN VEG</button>
+          <button id="svc-sfx" class="cab-btn" type="button">TEST WSG</button>
+        </div>
+      </div>
+
+      <p class="dip-note">
+        Changes to Lives, Bonus Life, and Coin Mode apply on your next game. Difficulty and CRT filter apply immediately.
+      </p>
+    </div>
+  </aside>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

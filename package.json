@@ -1,0 +1,12 @@
+{
+  "name": "dig-dug-arcade-spa",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Arcade-faithful clean-room JavaScript SPA recreation of 1982 Namco Dig Dug",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.js",
+    "bundle": "node scripts/bundle.mjs"
+  }
+}
