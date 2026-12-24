@@ -10,10 +10,24 @@ import {
 } from '../core/constants.js';
 import { EARTH_PALETTES, SKY_BLUE, TUNNEL_BLACK } from '../data/palettes.js';
 
+// Authentic sparse 8x8 repeating Namco dirt tile speckle pattern
+// (clean flat stratum color with delicate spaced pebble dots — NO noisy static!)
+const DIRT_TILE_8X8 = [
+  '........',
+  '..D.....',
+  '........',
+  '......L.',
+  '........',
+  '...D....',
+  '........',
+  '.L......',
+];
+
 /**
  * Maintains an offscreen 224x240 pixel canvas for the 4-stratum underground earth.
- * Uses organic pixel-scattered Namco soil speckles (no horizontal striping),
- * scalloped sky-to-dirt top crust (no green grass bar), and rounded bevels on tunnels.
+ * Authentic 1982 Namco look: clean flat colored strata with sparse 8x8 pebble speckles,
+ * gentle scalloped top surface crust, and pure crisp black tunnels carved with smooth
+ * semicircular end-caps (zero artificial dark outline borders).
  */
 export class TerrainCanvas {
   constructor() {
@@ -22,13 +36,6 @@ export class TerrainCanvas {
     this.canvas.height = DIRT_ROWS * CELL_SIZE; // 240 px
     this.ctx = this.canvas.getContext('2d');
     this.currentPaletteIndex = -1;
-  }
-
-  // Deterministic pseudo-random stipple hash across every single (x, y) pixel
-  _stippleHash(px, py) {
-    let n = (px * 374761393 + py * 668265263) ^ 0x5bf03635;
-    n = (n ^ (n >>> 13)) * 1274126177;
-    return ((n ^ (n >>> 16)) >>> 0) % 100;
   }
 
   _drawCell(terrain, col, row, palette) {
@@ -41,7 +48,7 @@ export class TerrainCanvas {
     const sx0 = col * SUBCELLS_PER_CELL;
     const sy0 = (row - DIRT_TOP_ROW) * SUBCELLS_PER_CELL;
 
-    // 1. Fill tunnel black underneath
+    // 1. Fill pure black tunnel void underneath
     ctx.fillStyle = TUNNEL_BLACK;
     ctx.fillRect(px0, py0, CELL_SIZE, CELL_SIZE);
 
@@ -55,92 +62,65 @@ export class TerrainCanvas {
         const subX = px0 + dx * SUBCELL_PX;
         const subY = py0 + dy * SUBCELL_PX;
 
-        // Base stratum fill
+        // Clean flat Namco stratum fill
         ctx.fillStyle = stratum.base;
         ctx.fillRect(subX, subY, SUBCELL_PX, SUBCELL_PX);
 
-        // Organic 1x1 & 2x1 scattered soil pebbles across BOTH even and odd rows
+        // Sparse delicate 8x8 repeating Namco pebble speckles
         for (let oy = 0; oy < SUBCELL_PX; oy++) {
+          const ty = (subY + oy) & 7;
+          const rowPat = DIRT_TILE_8X8[ty];
           for (let ox = 0; ox < SUBCELL_PX; ox++) {
-            const h = this._stippleHash(subX + ox, subY + oy);
-            if (h < 6) {
+            const ch = rowPat[(subX + ox) & 7];
+            if (ch === 'D') {
               ctx.fillStyle = stratum.dark;
-              ctx.fillRect(subX + ox, subY + oy, (h & 1) ? 2 : 1, 1);
-            } else if (h >= 96) {
+              ctx.fillRect(subX + ox, subY + oy, 2, 1);
+            } else if (ch === 'L') {
               ctx.fillStyle = stratum.light;
               ctx.fillRect(subX + ox, subY + oy, 1, 1);
             }
           }
         }
 
-        // Authentic Namco bumpy/scalloped sky-to-dirt surface crust (NO green grass bar!)
+        // Authentic subtle scalloped golden top surface crust (no green bar)
         if (sy === 0) {
           for (let ox = 0; ox < SUBCELL_PX; ox++) {
             const gx = subX + ox;
-            // Gentle 8px organic rolling ridge along the surface horizon
-            const ridge = [1, 0, 0, 0, 1, 1, 0, 0][gx & 7];
-            if (ridge === 1) {
+            const dip = [1, 0, 0, 0, 0, 1, 1, 0][gx & 7];
+            if (dip === 1) {
               ctx.fillStyle = SKY_BLUE;
               ctx.fillRect(gx, subY, 1, 1);
               ctx.fillStyle = palette.crustTop;
               ctx.fillRect(gx, subY + 1, 1, 1);
             } else {
               ctx.fillStyle = palette.crustTop;
-              ctx.fillRect(gx, subY, 1, 1);
-              ctx.fillStyle = palette.crustShade;
-              ctx.fillRect(gx, subY + 1, 1, 1);
+              ctx.fillRect(gx, subY, 1, 2);
             }
           }
         }
 
-        // Crisp 1px dark soil bevel wherever solid dirt borders an open tunnel sub-cell
+        // Smooth semicircular tunnel end-cap corner curves (pure crisp black cut, NO fake rim stroke!)
         const openN = sy > 0 && terrain.getSubDirt(sx, sy - 1) === 0;
         const openS = terrain.getSubDirt(sx, sy + 1) === 0;
         const openW = sx > 0 && terrain.getSubDirt(sx - 1, sy) === 0;
         const openE = sx < GRID_COLS * SUBCELLS_PER_CELL - 1 && terrain.getSubDirt(sx + 1, sy) === 0;
 
-        ctx.fillStyle = stratum.rim;
-        if (openN) ctx.fillRect(subX, subY, SUBCELL_PX, 1);
-        if (openS) ctx.fillRect(subX, subY + SUBCELL_PX - 1, SUBCELL_PX, 1);
-        if (openW) ctx.fillRect(subX, subY, 1, SUBCELL_PX);
-        if (openE) ctx.fillRect(subX + SUBCELL_PX - 1, subY, 1, SUBCELL_PX);
-
-        // Smooth 3px quarter-round curve wherever solid dirt forms a tunnel end-cap corner
+        ctx.fillStyle = TUNNEL_BLACK;
         if (openN && openW) {
-          ctx.fillStyle = TUNNEL_BLACK;
           ctx.fillRect(subX, subY, 2, 1);
           ctx.fillRect(subX, subY + 1, 1, 1);
-          ctx.fillStyle = stratum.rim;
-          ctx.fillRect(subX + 2, subY, 1, 1);
-          ctx.fillRect(subX + 1, subY + 1, 1, 1);
-          ctx.fillRect(subX, subY + 2, 1, 1);
         }
         if (openN && openE) {
-          ctx.fillStyle = TUNNEL_BLACK;
           ctx.fillRect(subX + 2, subY, 2, 1);
           ctx.fillRect(subX + 3, subY + 1, 1, 1);
-          ctx.fillStyle = stratum.rim;
-          ctx.fillRect(subX + 1, subY, 1, 1);
-          ctx.fillRect(subX + 2, subY + 1, 1, 1);
-          ctx.fillRect(subX + 3, subY + 2, 1, 1);
         }
         if (openS && openW) {
-          ctx.fillStyle = TUNNEL_BLACK;
           ctx.fillRect(subX, subY + 3, 2, 1);
           ctx.fillRect(subX, subY + 2, 1, 1);
-          ctx.fillStyle = stratum.rim;
-          ctx.fillRect(subX + 2, subY + 3, 1, 1);
-          ctx.fillRect(subX + 1, subY + 2, 1, 1);
-          ctx.fillRect(subX, subY + 1, 1, 1);
         }
         if (openS && openE) {
-          ctx.fillStyle = TUNNEL_BLACK;
           ctx.fillRect(subX + 2, subY + 3, 2, 1);
           ctx.fillRect(subX + 3, subY + 2, 1, 1);
-          ctx.fillStyle = stratum.rim;
-          ctx.fillRect(subX + 1, subY + 3, 1, 1);
-          ctx.fillRect(subX + 2, subY + 2, 1, 1);
-          ctx.fillRect(subX + 3, subY + 1, 1, 1);
         }
       }
     }

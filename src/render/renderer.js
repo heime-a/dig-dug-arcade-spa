@@ -95,13 +95,14 @@ export class ArcadeRenderer {
 
   _drawTitleLogo(ctx, originX, originY) {
     const scale = 3;
+    // Authentic 1982 Namco bold red DIG DUG marquee with crisp white/yellow top sheen
     const rowColors = [
-      '#ff1010', '#ff2800', '#ff4800', '#ff7000',
-      '#ff9800', '#ffbe00', '#ffe000', '#fff040',
-      '#ffe000', '#ffa800', '#ff6000', '#ff2010',
+      '#ffe800', '#ff6000', '#ff1818', '#ff0000',
+      '#ff0000', '#ff0000', '#ff0000', '#e80000',
+      '#e80000', '#d80000', '#c80000', '#b00000',
     ];
-    // Pass 1a: chunky 2px drop shadow
-    ctx.fillStyle = '#580800';
+    // Pass 1a: bold Namco cream/white offset block shadow
+    ctx.fillStyle = '#ffffff';
     for (let y = 0; y < TITLE_LOGO.length; y++) {
       const line = TITLE_LOGO[y];
       for (let x = 0; x < line.length; x++) {
@@ -109,8 +110,8 @@ export class ArcadeRenderer {
         ctx.fillRect(originX + x * scale + 2, originY + y * scale + 2, scale, scale);
       }
     }
-    // Pass 1b: crisp 1px dark letter outline
-    ctx.fillStyle = '#180000';
+    // Pass 1b: crisp 1px black separation outline
+    ctx.fillStyle = '#000000';
     for (let y = 0; y < TITLE_LOGO.length; y++) {
       const line = TITLE_LOGO[y];
       for (let x = 0; x < line.length; x++) {
@@ -118,18 +119,14 @@ export class ArcadeRenderer {
         ctx.fillRect(originX + x * scale - 1, originY + y * scale - 1, scale + 2, scale + 2);
       }
     }
-    // Pass 2: fiery Namco horizontal gradient fill with bright top edge highlight
+    // Pass 2: vibrant arcade red letter fill with yellow top highlight
     for (let y = 0; y < TITLE_LOGO.length; y++) {
       const line = TITLE_LOGO[y];
-      const col = rowColors[y] || '#ff2020';
+      const col = rowColors[y] || '#ff0000';
       for (let x = 0; x < line.length; x++) {
         if (line[x] === '.') continue;
         ctx.fillStyle = col;
         ctx.fillRect(originX + x * scale, originY + y * scale, scale, scale);
-        if (y === 0 || (y > 0 && TITLE_LOGO[y - 1][x] === '.')) {
-          ctx.fillStyle = '#fff4a8';
-          ctx.fillRect(originX + x * scale, originY + y * scale, scale, 1);
-        }
       }
     }
   }
@@ -359,8 +356,8 @@ export class ArcadeRenderer {
     for (let i = 0; i < maxIcons; i++) {
       ctx.drawImage(this.atlas.get('taizo_walk_0', 'R'), 4 + i * 16, bottomY);
     }
-    this.atlas.drawText(ctx, 'ROUND', NATIVE_WIDTH - 64, bottomY + 4, HUD_WHITE, 'left');
-    this.atlas.drawText(ctx, String(world.round), NATIVE_WIDTH - 4, bottomY + 4, HUD_WHITE, 'right');
+    this.atlas.drawText(ctx, 'ROUND', NATIVE_WIDTH - 4, bottomY, HUD_WHITE, 'right');
+    this.atlas.drawText(ctx, String(world.round), NATIVE_WIDTH - 4, bottomY + 8, HUD_WHITE, 'right');
 
     // 11. Contextual banners
     if (machine.state === GAME_STATE.ATTRACT_DEMO) {
