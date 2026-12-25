@@ -111,7 +111,7 @@ export class GameMachine {
     }
 
     this.state = GAME_STATE.PLAYER_READY;
-    this.stateTimer = 85; // ~1.4s "PLAYER 1 READY" banner
+    this.stateTimer = 105; // ~1.73s "PLAYER 1 READY" during 3 descending octaves of Game Start Music
     this.emitEvent('game_start', { numPlayers });
     return true;
   }

@@ -1,6 +1,25 @@
-// Custom Web Audio API 3-voice Namco WSG (Wavetable Sound Generator) + LFSR Noise channel
-// Round 2 Polish: Active BGM oscillator tracking & clean hard-stop on gate close (zero overlap
-// on rapid stop/start micro-taps), plus stoppable SFX handles for rock_fall impact choking.
+// Hardware-faithful 3-voice 1982 Namco WSG (Wavetable Sound Generator) + LFSR Noise
+// Wavetables are 4-bit (0..15) 32-sample PROM shapes matched spectrally (H1..H12) to the
+// 1982 Namco Dig Dug arcade board (136007.110), with authentic A4 ≈ 451 Hz WSG clock tuning.
+
+export const NAMCO_A4_HZ = 451.0;
+
+export const NAMCO_WAVETABLES = {
+  // Bright reedy Namco lead (H1=1.00, H2=0.22, H3=0.44, H4=0.13, H5=0.15 — Walking lead, Game Start fanfare, Hurry-Up)
+  wsgLead:   [8,13,15,14,13,13,12,12,11,11,11,12,12,11,11,10,8,5,4,4,3,3,4,4,4,3,3,2,2,1,0,2],
+  // Sparkling Namco bell/comb (H1=1.00, H3=0.89, H5=0.23, H7=0.13 — Credit, Harpoon, Round Clear lead, Extend, Pump rise)
+  wsgBell:   [8,13,15,15,13,12,11,9,9,9,11,12,13,15,15,13,8,2,0,0,2,3,4,6,6,6,4,3,2,0,0,2],
+  // Authentic Namco Dig Dug bass (H1=0.26, H2=1.00, H3=0.54, H4=0.39..H10=0.13 — Walking bass, Round Clear bass, Squashed)
+  wsgBass:   [8,15,14,13,12,11,9,8,7,6,6,6,6,6,6,6,8,9,9,9,9,9,9,9,8,7,6,4,3,2,1,0],
+  // Game Start 3-octave intro reed (H1=1.00, H2=0.75, H6=0.21, H10=0.13 — cuts cleanly even on low G3!)
+  wsgIntro:  [8,12,13,14,15,14,15,15,12,9,9,9,8,8,7,6,7,9,8,7,7,6,6,6,3,0,0,1,0,1,2,3],
+  // Crisp 50% square (H1=1.00, H3=0.34, H5=0.21, H7=0.15 — Monster Blown Out, Rock Dropped, Touched)
+  wsgSquare: [15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+  // Sparkling Namco organ/octave wave (H1=1.00, H2=0.12, H4=0.54, H8=0.70 — Time Out Warning, Game Over, Pump tail)
+  wsgOrgan:  [8,12,11,9,11,12,9,7,11,15,12,9,10,10,7,4,7,11,8,5,5,6,3,0,4,8,6,3,4,6,4,3],
+  // Full harmonic sawtooth (bright metallic accents & death spiral harmony)
+  wsgSaw:    [8,15,13,13,12,12,12,11,11,11,10,10,9,9,8,8,8,7,7,6,6,5,5,4,4,4,3,3,3,2,2,0],
+};
 
 function buildPeriodicWave(ctx, samples32) {
   const N = samples32.length;
@@ -22,18 +41,8 @@ function buildPeriodicWave(ctx, samples32) {
   return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
 }
 
-const NAMCO_WAVETABLES = {
-  sine:       [8,9,11,12,13,14,15,15,15,15,14,13,12,11,9,8,7,6,4,3,2,1,0,0,0,0,1,2,3,4,6,7],
-  clarinet:   [15,15,15,15,15,15,15,15,15,15,15,15,8,8,8,8,0,0,0,0,0,0,0,0,0,0,0,0,7,7,7,7],
-  reed:       [15,14,13,12,15,14,10,8,6,4,2,1,0,0,2,4,8,11,13,12,10,8,6,5,3,2,1,0,2,5,9,12],
-  triangle:   [8,9,10,11,12,13,14,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0,1,2,3,4,5,6,7,8,8],
-  pulse25:    [15,15,15,15,15,15,15,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-  namcoLead:  [15,15,14,13,12,11,10,9,14,13,12,10,8,6,4,2,0,0,1,2,3,4,6,8,2,3,4,6,8,10,12,14],
-  namcoOrgan: [15,12,9,15,13,8,4,10,14,11,6,2,7,11,8,4,0,3,6,0,2,7,11,5,1,4,9,13,8,4,7,11],
-};
-
 export function midiToHz(midi) {
-  return 440 * Math.pow(2, (midi - 69) / 12);
+  return NAMCO_A4_HZ * Math.pow(2, (midi - 69) / 12);
 }
 
 export class NamcoWsgSynth {
@@ -45,7 +54,7 @@ export class NamcoWsgSynth {
     this.waves = {};
     this.noiseBuffer = null;
     this.muted = false;
-    this.volume = 0.48;
+    this.volume = 0.50;
     this._bgmOpen = true;
     this._activeBgmNodes = new Set();
   }
@@ -58,17 +67,24 @@ export class NamcoWsgSynth {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
 
+      // Presence boost + wide cabinet speaker top-end (11 kHz) so bright WSG harmonics cut cleanly
+      const cabPresence = this.ctx.createBiquadFilter();
+      cabPresence.type = 'peaking';
+      cabPresence.frequency.value = 3200;
+      cabPresence.Q.value = 0.9;
+      cabPresence.gain.value = 2.5;
+
       const cabinetLpf = this.ctx.createBiquadFilter();
       cabinetLpf.type = 'lowpass';
-      cabinetLpf.frequency.value = 6500;
+      cabinetLpf.frequency.value = 11200;
       cabinetLpf.Q.value = 0.7;
 
       const compressor = this.ctx.createDynamicsCompressor();
       compressor.threshold.value = -10;
       compressor.knee.value = 12;
       compressor.ratio.value = 4;
-      compressor.attack.value = 0.003;
-      compressor.release.value = 0.08;
+      compressor.attack.value = 0.002;
+      compressor.release.value = 0.06;
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.volume;
@@ -81,7 +97,8 @@ export class NamcoWsgSynth {
 
       this.bgmBus.connect(this.masterGain);
       this.sfxBus.connect(this.masterGain);
-      this.masterGain.connect(cabinetLpf);
+      this.masterGain.connect(cabPresence);
+      cabPresence.connect(cabinetLpf);
       cabinetLpf.connect(compressor);
       compressor.connect(this.ctx.destination);
 
@@ -89,15 +106,19 @@ export class NamcoWsgSynth {
         this.waves[name] = buildPeriodicWave(this.ctx, table);
       }
 
-      // 1-second 15-bit LFSR gritty arcade noise buffer
+      // 1-second 15-bit LFSR gritty arcade noise buffer (sample-and-hold every 3 samples for coarse 1982 crunch)
       const len = this.ctx.sampleRate;
       this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = this.noiseBuffer.getChannelData(0);
       let lfsr = 0x7fff;
+      let held = 0.8;
       for (let i = 0; i < len; i++) {
-        const bit = ((lfsr >> 0) ^ (lfsr >> 1)) & 1;
-        lfsr = (lfsr >> 1) | (bit << 14);
-        data[i] = (lfsr & 1) ? 0.8 : -0.8;
+        if (i % 3 === 0) {
+          const bit = ((lfsr >> 0) ^ (lfsr >> 1)) & 1;
+          lfsr = (lfsr >> 1) | (bit << 14);
+          held = (lfsr & 1) ? 0.85 : -0.85;
+        }
+        data[i] = held;
       }
     }
 
@@ -123,8 +144,7 @@ export class NamcoWsgSynth {
 
   /**
    * Click-free hardware gate for walk-coupled BGM:
-   * On close, ramps bus down over 12ms AND stops every tracked BGM oscillator so rapid
-   * micro-tapping never overlaps old notes onto new notes.
+   * Immediately silences active BGM oscillators when Taizo stops moving.
    */
   gateBgm(open) {
     if (!this.bgmBus || !this.ctx || this._bgmOpen === open) return;
@@ -132,12 +152,12 @@ export class NamcoWsgSynth {
     const now = this.ctx.currentTime;
     this.bgmBus.gain.cancelScheduledValues(now);
     this.bgmBus.gain.setValueAtTime(this.bgmBus.gain.value, now);
-    this.bgmBus.gain.linearRampToValueAtTime(open ? 1.0 : 0.0001, now + 0.012);
+    this.bgmBus.gain.linearRampToValueAtTime(open ? 1.0 : 0.0001, now + 0.007);
 
     if (!open && this._activeBgmNodes.size > 0) {
       for (const osc of this._activeBgmNodes) {
         try {
-          osc.stop(now + 0.014);
+          osc.stop(now + 0.009);
         } catch {
           // Already stopped
         }
@@ -150,15 +170,19 @@ export class NamcoWsgSynth {
     return bus === 'bgm' ? this.bgmBus : this.sfxBus;
   }
 
+  /**
+   * Plays a Namco WSG wavetable note with crisp 4-bit stepped percussive decay.
+   */
   playTone({
     freq,
     endFreq = null,
-    duration = 0.09,
+    duration = 0.10,
     delay = 0,
-    wave = 'namcoLead',
+    wave = 'wsgLead',
     gain = 0.22,
-    attack = 0.004,
-    release = 0.014,
+    attack = 0.002,
+    release = 0.008,
+    endGainRatio = 0.22,
     bus = 'sfx',
   }) {
     if (!this.ctx || this.muted || !freq) return null;
@@ -177,9 +201,12 @@ export class NamcoWsgSynth {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
     }
 
+    const bodyEnd = Math.max(now + attack + 0.004, now + duration - release);
+    const tailGain = Math.max(0.0002, gain * endGainRatio);
+
     env.gain.setValueAtTime(0.0001, now);
     env.gain.linearRampToValueAtTime(gain, now + attack);
-    env.gain.setValueAtTime(gain, Math.max(now + attack, now + duration - release));
+    env.gain.exponentialRampToValueAtTime(tailGain, bodyEnd);
     env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(env);
@@ -191,21 +218,21 @@ export class NamcoWsgSynth {
     }
 
     osc.start(now);
-    osc.stop(now + duration + 0.015);
+    osc.stop(now + duration + 0.010);
     return { osc, env };
   }
 
   /**
-   * Schedules discrete 60.6 Hz stepped frequency-register writes.
-   * Returns a stoppable voice handle `{ stop() }` so continuous SFX like rock_fall
-   * can be choked cleanly on impact.
+   * Schedules discrete 60.6 Hz / 55.6 Hz stepped frequency-register writes (Namco WSG SFX engine).
+   * Returns a stoppable handle `{ stop() }` for continuous SFX like rock_fall.
    */
   playSteppedTone({
     freqs,
-    stepSec = 1 / 60.606,
+    stepSec = 0.018,
     delay = 0,
-    wave = 'namcoLead',
+    wave = 'wsgSquare',
     gain = 0.22,
+    endGainRatio = 0.85,
     bus = 'sfx',
   }) {
     if (!this.ctx || this.muted || !freqs || freqs.length === 0) return null;
@@ -224,15 +251,16 @@ export class NamcoWsgSynth {
       osc.frequency.setValueAtTime(Math.max(25, freqs[i]), now + i * stepSec);
     }
 
+    const tailGain = Math.max(0.0002, gain * endGainRatio);
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(gain, now + 0.004);
-    env.gain.setValueAtTime(gain, Math.max(now + 0.004, now + totalDur - 0.012));
+    env.gain.linearRampToValueAtTime(gain, now + 0.002);
+    env.gain.linearRampToValueAtTime(tailGain, Math.max(now + 0.004, now + totalDur - 0.006));
     env.gain.exponentialRampToValueAtTime(0.0001, now + totalDur);
 
     osc.connect(env);
     env.connect(this._destBus(bus));
     osc.start(now);
-    osc.stop(now + totalDur + 0.015);
+    osc.stop(now + totalDur + 0.010);
 
     const ctx = this.ctx;
     return {
@@ -241,8 +269,8 @@ export class NamcoWsgSynth {
           const t = ctx.currentTime;
           env.gain.cancelScheduledValues(t);
           env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), t);
-          env.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
-          osc.stop(t + 0.016);
+          env.gain.exponentialRampToValueAtTime(0.0001, t + 0.009);
+          osc.stop(t + 0.012);
         } catch {
           // Already stopped
         }
@@ -251,12 +279,12 @@ export class NamcoWsgSynth {
   }
 
   playNoise({
-    duration = 0.25,
+    duration = 0.12,
     delay = 0,
     gain = 0.22,
     startFreq = 1800,
-    endFreq = 400,
-    q = 1.4,
+    endFreq = 600,
+    q = 1.0,
     bus = 'sfx',
   }) {
     if (!this.ctx || !this.noiseBuffer || this.muted) return;
@@ -272,13 +300,14 @@ export class NamcoWsgSynth {
 
     const env = this.ctx.createGain();
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(gain, now + 0.006);
+    env.gain.linearRampToValueAtTime(gain, now + 0.003);
+    env.gain.setValueAtTime(gain * 0.85, Math.max(now + 0.004, now + duration * 0.55));
     env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     src.connect(filter);
     filter.connect(env);
     env.connect(this._destBus(bus));
     src.start(now);
-    src.stop(now + duration + 0.02);
+    src.stop(now + duration + 0.015);
   }
 }
